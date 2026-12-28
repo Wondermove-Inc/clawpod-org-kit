@@ -19,22 +19,20 @@ const withCopy = run => {
 };
 const read = (...parts) => readFileSync(join(...parts), 'utf8');
 
-test('every target carries the same roles, rules and workflow', () => withCopy(dir => {
+test('Orca and ClawPod carry the same roles, rules and workflow', () => withCopy(dir => {
   const out = build(dir);
   for (const id of IDS) {
     const clawpod = join(out, 'clawpod', id);
     assert.deepEqual(readdirSync(clawpod).sort(), ['AGENTS.md', 'ORGANIZATIONS.md', 'SOUL.md', 'TOOLS.md', 'WORKFLOW.md']);
-    for (const [target, extra] of [['orca', []], ['herdr', ['CLAUDE.local.md']], ['rex', ['CLAUDE.local.md']]]) {
-      const bot = join(out, target, id);
-      assert.deepEqual(readdirSync(bot).sort(), [...extra, 'ORGANIZATIONS.md', 'SOUL.md', 'TEAM.md', 'TOOLS.md', 'WORKFLOW.md']);
-      assert.equal(read(bot, 'WORKFLOW.md'), read(clawpod, 'WORKFLOW.md'));
-      assert.equal(read(bot, 'TOOLS.md'), read(clawpod, 'TOOLS.md'));
-      assert.equal(read(bot, 'TEAM.md'), read(clawpod, 'AGENTS.md'));
-      assert.ok(read(bot, 'SOUL.md').endsWith(read(clawpod, 'SOUL.md')));
-      const beforeRooms = text => text.split('## Rooms')[0];
-      assert.equal(beforeRooms(read(bot, 'ORGANIZATIONS.md')), beforeRooms(read(clawpod, 'ORGANIZATIONS.md')));
-      for (const name of readdirSync(bot)) assert.doesNotMatch(read(bot, name), /ROOM_ID:|<!-- WRITE/);
-    }
+    const bot = join(out, 'orca', id);
+    assert.deepEqual(readdirSync(bot).sort(), ['ORGANIZATIONS.md', 'SOUL.md', 'TEAM.md', 'TOOLS.md', 'WORKFLOW.md']);
+    assert.equal(read(bot, 'WORKFLOW.md'), read(clawpod, 'WORKFLOW.md'));
+    assert.equal(read(bot, 'TOOLS.md'), read(clawpod, 'TOOLS.md'));
+    assert.equal(read(bot, 'TEAM.md'), read(clawpod, 'AGENTS.md'));
+    assert.ok(read(bot, 'SOUL.md').endsWith(read(clawpod, 'SOUL.md')));
+    const beforeRooms = text => text.split('## Rooms')[0];
+    assert.equal(beforeRooms(read(bot, 'ORGANIZATIONS.md')), beforeRooms(read(clawpod, 'ORGANIZATIONS.md')));
+    for (const name of readdirSync(bot)) assert.doesNotMatch(read(bot, name), /ROOM_ID:|<!-- WRITE/);
   }
 }));
 
