@@ -1,13 +1,13 @@
 #!/usr/bin/env node
-// Builds one organization folder (org.json + prose/<agent id>.md) into out/clawpod, out/orca and out/view.html.
+// Builds one organization folder (org.json + prose/<agent id>.md) into out/clawpod, out/orca, out/panes and out/view.html.
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { checkOrgData, directRoomId, embedView, renderFiles, roomPlaceholder, roomsOf, verifyFiles } from './org-data.mjs';
 
 const CLAWPOD_NAMES = { soulMd: 'SOUL.md', agentsMd: 'AGENTS.md', toolsMd: 'TOOLS.md', organizationsMd: 'ORGANIZATIONS.md', workflowMd: 'WORKFLOW.md' };
-// Orca rewrites a bot's AGENTS.md, so the team habits need another name there.
-const ORCA_NAMES = { ...CLAWPOD_NAMES, agentsMd: 'TEAM.md' };
+// Orca rewrites a bot's AGENTS.md, so the team habits need another name outside ClawPod.
+const BOT_NAMES = { ...CLAWPOD_NAMES, agentsMd: 'TEAM.md' };
 const VIEW_TEMPLATE = new URL('../assets/org-view.html', import.meta.url);
 
 /** `## <slot name>` starts each slot; everything up to the next one is its text. */
@@ -38,19 +38,45 @@ export function fillSlots(files, slots) {
 
 const FILES_TO_READ = '1. ORGANIZATIONS.md: the team, who decides what, and where to report\n2. WORKFLOW.md: how the work runs and when to stop and ask\n3. TEAM.md: this team\'s habits\n4. TOOLS.md: the systems the team uses';
 
-/** ClawPod room ids mean nothing in Orca, and Orca puts only SOUL.md in a bot's prompt, so SOUL.md sends the bot to the other files. */
-function toOrca(data, agentId, files) {
-  let organizationsMd = files.organizationsMd.replace(roomPlaceholder(directRoomId(agentId)), 'your own Orca chat');
-  for (const room of roomsOf(data, agentId)) organizationsMd = organizationsMd.replace(roomPlaceholder(room.id), 'the Orca bot group with this name');
-  const soulMd = [
-    data.agents.find(({ id }) => id === agentId).summary.en,
-    '## Read first',
+/** ClawPod room ids mean nothing elsewhere, so they become `direct` and `group`, and SOUL.md opens with how this place works. */
+function adapt(data, agentId, files, { direct, group, intro }) {
+  let organizationsMd = files.organizationsMd.replace(roomPlaceholder(directRoomId(agentId)), direct);
+  for (const room of roomsOf(data, agentId)) organizationsMd = organizationsMd.replace(roomPlaceholder(room.id), group);
+  const summary = data.agents.find(({ id }) => id === agentId).summary.en;
+  return { ...files, organizationsMd, soulMd: [summary, '## Read first', ...intro, files.soulMd].join('\n\n') };
+}
+
+/** Orca puts only SOUL.md in a bot's prompt, so SOUL.md sends the bot to the other files. */
+const toOrca = (data, agentId, files) => adapt(data, agentId, files, {
+  direct: 'your own Orca chat',
+  group: 'the Orca bot group with this name',
+  intro: [
     'At the start of every task, read these files in this folder in full. They are part of your instructions.',
     FILES_TO_READ,
     'A "1:1 room" in these files is your own Orca chat. A group room is the Orca bot group with the same name: pass work on with the group\'s handoff action and ask a colleague with its question action. When the lead gave you the task in a group room, report and ask the lead in that room: Orca does not let you send from a group to your own 1:1 chat.',
-    files.soulMd,
-  ].join('\n\n');
-  return { ...files, organizationsMd, soulMd };
+  ],
+});
+
+// Bots run in orgs/<name>/panes/<id>, so this path is the same for all of them.
+export const SEND = 'node ../../../../scripts/panes.mjs send';
+
+/** Herdr and Rex are terminals: each bot is a Claude Code pane, and a bot sees only the messages sent to it. */
+const toPanes = (data, agentId, files) => adapt(data, agentId, files, {
+  direct: 'your own pane',
+  group: 'none here; send to each member',
+  intro: [
+    'These files in this folder are part of your instructions. At the start of every task, read any of them that is not already in your context.',
+    FILES_TO_READ,
+    `A "1:1 room" in these files is your own pane: answer there as usual. There are no group rooms. To send a colleague work or a question, write the message to a file in this folder, then run exactly \`${SEND} <colleague id> <file>\`. If it says the colleague is waiting for the lead, tell the lead. A message that starts with \`From <id>:\` is from that colleague; any other message is from the lead.`,
+    'A colleague sees only what you send them. Put everything they need in each message: the full original request, the full current result and any verdict on it. After you hand work over, end your turn. Send nothing that only confirms receipt.',
+    'Open files in this folder only. Your instructions and the message hold everything you need; ask the sender for anything that is missing. Opening any other file stops you until the lead answers in your pane, and nobody else sees that you are waiting.',
+  ],
+});
+
+/** Bots in panes start in Claude Code, which takes the model name without its provider. */
+export function claudeModel({ id, model: { main } }) {
+  if (!main.startsWith('anthropic/claude-')) throw new Error(`${id}: bots run on Claude Code here, so model.main must be anthropic/claude-*, not ${main}.`);
+  return main.slice('anthropic/'.length);
 }
 
 const failOn = (problems, where) => {
@@ -70,17 +96,19 @@ export function build(orgDir) {
       throw new Error(`${proseFile}: ${error.message}`);
     }
     failOn(verifyFiles(data, id, files, 'drafted'), proseFile);
-    return { id, clawpod: files, orca: toOrca(data, id, files) };
+    return { id, clawpod: files, orca: toOrca(data, id, files), panes: toPanes(data, id, files) };
   });
   const out = join(orgDir, 'out');
   rmSync(out, { recursive: true, force: true });
   for (const { id, ...targets } of outputs) {
-    for (const [target, names] of [['clawpod', CLAWPOD_NAMES], ['orca', ORCA_NAMES]]) {
+    for (const [target, names] of [['clawpod', CLAWPOD_NAMES], ['orca', BOT_NAMES], ['panes', BOT_NAMES]]) {
       const dir = join(out, target, id);
       mkdirSync(dir, { recursive: true });
       for (const [key, name] of Object.entries(names)) writeFileSync(join(dir, name), `${targets[target][key].trimEnd()}\n`);
     }
   }
+  // Claude Code loads CLAUDE.local.md by itself, so these bots start with all five files.
+  for (const { id } of outputs) writeFileSync(join(out, 'panes', id, 'CLAUDE.local.md'), Object.values(BOT_NAMES).map(name => `@${name}\n`).join(''));
   writeFileSync(join(out, 'view.html'), embedView(readFileSync(VIEW_TEMPLATE, 'utf8'), data));
   return out;
 }
