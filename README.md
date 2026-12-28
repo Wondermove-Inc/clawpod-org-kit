@@ -28,7 +28,7 @@ Claude Code에 로그인돼 있으면 시험 일도 바로 돌려 볼 수 있습
 node scripts/try.mjs orgs/notice-team
 ```
 
-내 조직을 만드는 순서는 [GUIDE.md](GUIDE.md)에 있습니다.
+내 조직을 만드는 순서는 [GUIDE.md](GUIDE.md)에 있습니다. Orca에서는 봇 하나에게 PRD를 주면 그 봇이 나머지 봇을 만듭니다. 실제 화면은 [데모](demo/README.md)에서 볼 수 있습니다.
 
 ## 폴더
 
@@ -36,6 +36,7 @@ node scripts/try.mjs orgs/notice-team
 |---|---|
 | `PRD-TEMPLATE.md` | 요청 사항 양식 |
 | `GUIDE.md` | PRD부터 ClawPod로 넘기기까지의 순서 |
+| `demo/` | Orca에서 봇 하나로 조직을 만든 실제 화면과 영상 |
 | `orgs/<조직>/PRD.md` | 요청 사항 |
 | `orgs/<조직>/org.json` | 역할, 권한, 업무 흐름, 보고. 모든 파일의 원본 |
 | `orgs/<조직>/prose/<봇>.md` | 봇마다 일하는 방식을 적은 글 |
